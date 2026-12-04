@@ -109,8 +109,10 @@ fn check_body_errors(prog: &Program, tcx: &Tcx, body: &Body) -> Vec<String> {
 }
 
 impl V<'_> {
+    /// rustc reports these lints nowhere `Span::in_external_macro` holds: another crate's macro
+    /// rules, a built-in macro, and every proc macro's output (lint::external).
     fn external(&self, pos: u32) -> bool {
-        matches!(self.pf.expansion_kind(pos), ExpnKind::ExternalRules | ExpnKind::Builtin)
+        lint::external(self.prog, self.body.file, pos)
     }
 
     fn in_ctx(&mut self, ctx: Ctx, f: impl FnOnce(&mut Self)) {
