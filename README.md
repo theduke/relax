@@ -102,6 +102,16 @@ crates.io itself, checked against the index's SHA-256. With `RELAX_OFFLINE=1` or
 `CARGO_NET_OFFLINE` it never downloads. `relax fetch <git-url>` (`tools/run/runner/src/fetch.rs`)
 stores a git repository as one file under `~/.relax`.
 
+**Nix.** On Linux x86-64 and macOS arm64 the flake builds `relax` and ships Relax's std beside it,
+so it needs no checkout:
+
+```sh
+nix run github:makepad/relax -- run --quiet hello    # in the package's folder
+nix profile install github:makepad/relax
+```
+
+It also has an overlay (`overlays.default`) and a shell for working on Relax (`nix develop`).
+
 ---
 
 ## What it took: a new toolchain for Rust code
