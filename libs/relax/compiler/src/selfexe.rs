@@ -95,11 +95,15 @@ fn file_name(name: &str) -> String {
     if cfg!(windows) { format!("{name}.exe") } else { name }
 }
 
-/// The name of a run's program, as cargo names its executable: the binary `--bin` names in the
-/// run's `flags`, else the package's.
-pub fn program_name(flags: &[String], package: &str) -> String {
-    flags.iter().position(|f| f == "--bin").and_then(|j| flags.get(j + 1)).cloned()
-        .or_else(|| flags.iter().find_map(|f| f.strip_prefix("--bin=").map(str::to_string)))
+/// The name of a run's program, as cargo names its executable: the binary `--bin` or the example
+/// `--example` names in the run's `flags`, else `default_bin` (the package's `default-run` or only
+/// bin), else the package's.
+pub fn program_name(flags: &[String], package: &str, default_bin: impl FnOnce() -> Option<String>) -> String {
+    let named = |flag: &str| flags.iter().position(|f| f == flag).and_then(|j| flags.get(j + 1)).cloned()
+        .or_else(|| flags.iter().find_map(|f| f.strip_prefix(flag)?.strip_prefix('=').map(str::to_string)));
+    named("--bin")
+        .or_else(|| named("--example"))
+        .or_else(default_bin)
         .unwrap_or_else(|| Path::new(package).file_stem().map_or_else(|| package.to_string(), |s| s.to_string_lossy().into_owned()))
 }
 
@@ -939,6 +943,24 @@ pub fn parent_of(_pid: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run's program is named as cargo names the executable it runs: the target its flags
+    /// name, else the bin `cargo run` picks, else the package.
+    #[test]
+    fn program_name_is_cargo_s_executable_name() {
+        let cases: [(&[&str], Option<&str>, &str); 6] = [
+            (&["--bin", "tool"], Some("other"), "tool"),
+            (&["--features", "x", "--bin=tool"], None, "tool"),
+            (&["--example", "demo"], Some("other"), "demo"),
+            (&["--example=demo"], None, "demo"),
+            (&[], Some("other"), "other"),
+            (&["--features", "x"], None, "app"),
+        ];
+        for (flags, default_bin, want) in cases {
+            let flags: Vec<String> = flags.iter().map(|f| f.to_string()).collect();
+            assert_eq!(program_name(&flags, "app", || default_bin.map(str::to_string)), want, "{flags:?}");
+        }
+    }
 
     /// A program Relax runs that is a loader itself (Relax running its own runner): its executable
     /// is its run's link by design, with the run's entry beside it, and this start is that run's

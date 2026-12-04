@@ -232,6 +232,8 @@ struct Manifest {
     build: Option<String>,
     lib: Option<Target>,
     bins: Vec<Target>,
+    /// `[package] default-run`: the bin `cargo run` runs when the package has several
+    default_run: Option<String>,
     /// integration test targets: `[[test]]` plus discovered tests/*.rs, tests/*/main.rs
     tests: Vec<Target>,
     /// examples: `[[example]]` plus discovered examples/*.rs, examples/*/main.rs
@@ -800,6 +802,7 @@ impl Resolver {
         let version = inherit("version").unwrap_or_else(|| "0.0.0".to_string());
         let edition = inherit("edition").unwrap_or_else(|| "2015".to_string());
         let links = s(pkg, "links");
+        let default_run = s(pkg, "default-run");
         let build = match pkg.get("build") {
             Some(Toml::Str(p, _)) => Some(join(&dir, p)),
             Some(Toml::Bool(false, _)) => None,
@@ -1077,7 +1080,7 @@ impl Resolver {
             }
         }
         let i = self.manifests.len();
-        self.manifests.push(Manifest { dir: dir.clone(), name, version, edition, links, build, lib, bins, tests, examples, features, deps, dev_keys, proc_macro, source });
+        self.manifests.push(Manifest { dir: dir.clone(), name, version, edition, links, build, lib, bins, default_run, tests, examples, features, deps, dev_keys, proc_macro, source });
         self.by_dir.insert(dir, i);
         Ok(i)
     }
@@ -1362,6 +1365,19 @@ pub fn package_dir(sess: &std::sync::Arc<crate::Session>, dir: &str, package: &s
     let mut r = Resolver::new(sess, &find_root(dir)?)?;
     let i = r.find_member(package)?;
     Ok(r.manifests[i].dir.clone())
+}
+
+/// The name of the bin `cargo run` runs for `package` when no `--bin` names one: the manifest's
+/// `default-run`, else the package's only bin (cargo ops/cargo_run.rs). None: the package has no
+/// bin or several and no `default-run`, which cargo run refuses.
+pub fn default_run_bin(sess: &std::sync::Arc<crate::Session>, dir: &str, package: &str) -> Result<Option<String>, String> {
+    let mut r = Resolver::new(sess, &find_root(dir)?)?;
+    let i = r.find_member(package)?;
+    let m = &r.manifests[i];
+    Ok(m.default_run.clone().or_else(|| match m.bins.as_slice() {
+        [only] => Some(only.name.clone()),
+        _ => None,
+    }))
 }
 
 /// What a package asks of its program's environment: its manifest's
@@ -4106,5 +4122,31 @@ test = true
     assert_eq!(o.example, None);
     let o = parse_flags(&s(&["--example", "plain"])).unwrap();
     assert_eq!((o.test, o.example.as_deref()), (None, Some("plain")));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(test)]
+#[test]
+fn default_run_bin_is_the_bin_cargo_run_runs() {
+    let root = std::env::temp_dir().join(format!("relax-default-run-{}", std::process::id()));
+    // (the manifest after `[package]`'s name, the files, the bin cargo run runs without --bin)
+    let cases: [(&str, &[&str], Option<&str>); 5] = [
+        // a renamed only bin: cargo names the executable after the bin, not the package
+        ("[[bin]]\nname = \"tool\"\npath = \"src/main.rs\"\n", &["src/main.rs"], Some("tool")),
+        ("", &["src/main.rs"], Some("app")),
+        ("", &["src/main.rs", "src/bin/other.rs"], None),
+        ("default-run = \"other\"\n", &["src/main.rs", "src/bin/other.rs"], Some("other")),
+        ("", &["src/lib.rs"], None),
+    ];
+    for (i, (rest, files, want)) in cases.into_iter().enumerate() {
+        let dir = root.join(i.to_string());
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/bin")).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}")).unwrap();
+        for f in files { std::fs::write(dir.join(f), "fn main() {}").unwrap(); }
+        let sess = std::sync::Arc::new(crate::Session::default());
+        let got = default_run_bin(&sess, dir.to_str().unwrap(), "app").unwrap();
+        assert_eq!(got.as_deref(), want, "case {i}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

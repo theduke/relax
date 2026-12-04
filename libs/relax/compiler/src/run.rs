@@ -1567,6 +1567,12 @@ fn cmd_run_inner(sess: &std::sync::Arc<crate::Session>, args: &[String], session
         eprintln!("relax run: {e}");
         return 2;
     }
+    // the program's name, as cargo names the executable it runs: a run without `--bin` runs the
+    // package's `default-run` or only bin, whose name need not be the package's (a test's binary
+    // is named by its flags)
+    let program = crate::selfexe::program_name(&cargo_flags, &package, || {
+        if check || harness || plain_test { None } else { crate::resolve::default_run_bin(sess, &workspace_dir(), &package).ok().flatten() }
+    });
     let own = (!check && !embedded).then(|| std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| e.to_string()).and_then(|exe| {
         // a test's links' folder is its launchers' words' (selfexe test_key: unitgraph.rs writes them)
         let test = (harness || plain_test).then(|| {
@@ -1574,7 +1580,7 @@ fn cmd_run_inner(sess: &std::sync::Arc<crate::Session>, args: &[String], session
             let words: Vec<&str> = [package.as_str(), profile, grants.as_str(), ws.as_str()].into_iter().chain(cargo_flags.iter().map(String::as_str)).collect();
             crate::selfexe::test_key(&words)
         });
-        crate::selfexe::link(&exe, &crate::selfexe::program_name(&cargo_flags, &package), test.as_deref())
+        crate::selfexe::link(&exe, &program, test.as_deref())
     }));
     if let Some(Err(why)) = &own {
         eprintln!("relax run: the program's own executable could not be made ({why}): a spawn of it runs the loader, not the program");
@@ -1640,8 +1646,7 @@ fn cmd_run_inner(sess: &std::sync::Arc<crate::Session>, args: &[String], session
         // one its environment names (empty: none), else the one beside its wrapper (a test that
         // cleared its environment, relax issue 157)
         let receipt = std::env::var(unitgraph::BIN_NATIVE_RECEIPT).ok().or_else(|| {
-            let bin = crate::selfexe::program_name(&cargo_flags, &package);
-            std::fs::read_to_string(unitgraph::bin_native(&crate::dirs::relax_dir(), &bin)).ok()
+            std::fs::read_to_string(unitgraph::bin_native(&crate::dirs::relax_dir(), &program)).ok()
         });
         if let Some(r) = receipt.filter(|r| !r.is_empty()).and_then(|r| run_dir_receipt("RELAX_BIN_NATIVE_RECEIPT", r, &target_dir)) {
             // and a run of the binary again (it starts its own executable) takes it too

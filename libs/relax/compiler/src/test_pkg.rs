@@ -308,7 +308,7 @@ pub fn cmd_test_package(args: &[String], grants: &[String]) -> i32 {
         // started from a link named as its program: its process has the program's name, as cargo's
         // test executable's has (selfexe.rs launch_link)
         let dd = a.iter().position(|w| w == "--").unwrap_or(a.len());
-        let launch = crate::selfexe::launch_link(&exe, &crate::selfexe::program_name(&a[..dd], &package));
+        let launch = crate::selfexe::launch_link(&exe, &crate::selfexe::program_name(&a[..dd], &package, || None));
         let mut cmd = std::process::Command::new(launch.as_deref().unwrap_or(&exe));
         cmd.args(&a).env(makepad_remote::hot::TEST_PACKAGE_ENV, "1");
         // the run leads a process group of its own, which a signal to this command ends (`stop`)
