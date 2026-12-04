@@ -55,18 +55,23 @@ impl Program {
             // A use imports every accessible namespace. An exported macro
             // remains public when a private module has the same spelling.
             let mut visible = last && in_use && last_ns.is_none() && self.lookup_macro_in_container(cur, name);
+            let mut visible_ns = [false; 2];
             for &ns in nss {
                 let mut q = GlobQuery { precise: true, ..Default::default() };
                 let Some((fd, v)) = self.lookup_in_module_vis(m, name, ns, &mut q) else { continue };
                 if self.vis_visible(v, from) {
                     visible = true;
+                    visible_ns[ns as usize] = true;
                     if next.is_none() || ns { next = Some(fd); }
                 } else if hidden.is_none() {
                     hidden = Some((fd, ns));
                 }
             }
             if visible {
-                for &ns in nss {
+                // rustc_resolve ident.rs `finalize_module_binding`: a binding `from` cannot see is
+                // skipped before `record_use` reports its ambiguity, so only the namespaces whose
+                // binding is accessible can be ambiguous
+                for &ns in nss.iter().filter(|&&ns| visible_ns[ns as usize]) {
                     let ambig = self.glob_ambiguity(m, name, ns, from, false);
                     if ambig != 0 {
                         // another crate's ambiguous name is an extern one to `from`'s: rustc reads it
